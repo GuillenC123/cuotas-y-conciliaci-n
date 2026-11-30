@@ -55,22 +55,37 @@ console.log("OK");
   console.log("imputación de pagos OK");
 }
 
-// Modelo de morosidad (APF3): la web debe dar la misma probabilidad que Python
-import { calcularVariables, probabilidad, predecirLocal, registroUnidad } from "../src/lib/ml";
+// Modelo de morosidad (PROY): las variables que arma la app y la fórmula exportada que usa el servidor
+// (supabase/modelo_servidor.sql) dan la misma probabilidad que el Pipeline de Python en 48 casos.
+import { calcularVariables, registroUnidad } from "../src/lib/ml";
 import casos from "../ml/casos_paridad.json";
+import params from "../ml/model_params.json";
 {
+  const prob = (x: Record<string, number | string>) => {
+    let z = params.intercepto;
+    params.variables_num.forEach((v, i) => {
+      z += params.coeficientes[i] * (((x[v] as number) - params.media[i]) / params.escala[i]);
+    });
+    params.columnas.forEach((col, i) => {
+      if (col.startsWith("cat__torre_") && x.torre === col.slice("cat__torre_".length)) z += params.coeficientes[i];
+    });
+    return 1 / (1 + Math.exp(-z));
+  };
   let maxDif = 0;
   for (const c of casos as { unidad: string; periodo_objetivo: string; historial: any[]; probabilidad: number }[]) {
-    const p = probabilidad(calcularVariables(c.historial, c.periodo_objetivo, c.unidad));
+    const p = prob(calcularVariables(c.historial, c.periodo_objetivo, c.unidad) as unknown as Record<string, number | string>);
     maxDif = Math.max(maxDif, Math.abs(p - c.probabilidad));
   }
   assert.ok(maxDif < 1e-9, `diferencia con Python: ${maxDif}`);
-  console.log(`modelo ML: ${casos.length} casos iguales a Python (dif. máx. ${maxDif.toExponential(1)})`);
+  console.log(`modelo ML ${params.version}: ${casos.length} casos iguales a Python (dif. máx. ${maxDif.toExponential(1)})`);
 
   // con los datos de ejemplo del MVP: historial al día 1 del mes actual, sin pagos de ese mes
   const actual = periodoActual();
-  const preds = db.unidades.map((u) => predecirLocal(registroUnidad(u, db.movimientos, db.config!, actual)));
   const reg = registroUnidad(db.unidades[0], db.movimientos, db.config!, actual);
   assert.ok(reg.historial.every((h) => h.periodo < actual));
-  console.log(`alertas ML ${actual}: ${preds.filter((p) => p.alerta).length} de ${preds.length} unidades`);
+  const alertas = db.unidades.filter((u) => {
+    const r = registroUnidad(u, db.movimientos, db.config!, actual);
+    return prob(calcularVariables(r.historial, actual, u.codigo) as unknown as Record<string, number | string>) >= params.umbral;
+  }).length;
+  console.log(`alertas ML ${actual} (umbral ${params.umbral}): ${alertas} de ${db.unidades.length} unidades`);
 }

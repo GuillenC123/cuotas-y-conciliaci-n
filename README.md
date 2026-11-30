@@ -1,11 +1,11 @@
-# Sistema de cuotas, conciliación y alertas preventivas de morosidad (MVP APF2 + APF3)
+# Sistema de cuotas, conciliación y alertas preventivas de morosidad (versión final PROY)
 
 Aplicación web para que la junta de propietarios o la administración de un condominio:
 
 1. Mantenga el **padrón de unidades** y sus cuotas.
 2. **Suba el estado de cuenta del banco (CSV)** y **concilie automáticamente** cada abono con la unidad que pagó (por n° de operación reportado por el vecino, por código de unidad en la descripción o por nombre del propietario).
 3. Vea la **morosidad** histórica por unidad y mes, con días de retraso.
-4. **Alertas de morosidad con Machine Learning (US12, APF3)**: estima qué unidades caerán en mora en el mes (riesgo alto, medio o bajo) usando solo los pagos registrados antes del día 1. En meses pasados compara la predicción con lo que realmente pasó.
+4. **Alertas de morosidad con Machine Learning (US12)**: el servidor (función `predecir_morosidad` de Supabase) estima qué unidades no pagarán a tiempo en el mes, con su probabilidad y lo que hay que hacer. Cada predicción queda registrada (pantalla *Registro ML*). Si el servidor no responde, la pantalla usa la regla manual de la junta.
 5. **Recordatorio cordial por WhatsApp (US13)** para las unidades con alerta, sin mencionar puntajes.
 6. Publique un **reporte mensual de ingresos y egresos** visible para todos los vecinos.
 7. Exporte el **dataset para el modelo de ML del APF3**.
@@ -20,15 +20,23 @@ npm run test       # pruebas unitarias de conciliación y del modelo ML
 npm run build      # genera la carpeta out/ para publicar
 ```
 
-### 2. API del modelo (FastAPI en Python), opcional
+### 2. Modelo servido por Supabase (obligatorio para Alertas ML)
+En *Supabase → SQL Editor* ejecutar, en este orden:
+1. `supabase/schema.sql` (solo la primera vez).
+2. `supabase/modelo_servidor.sql`: crea `modelo_ml`, `predicciones` y las funciones de predicción.
+3. `ml/modelo_activar.sql`: lo genera el notebook y carga el modelo activo (versión, umbral y cupo).
+
+Si se vuelve a entrenar el notebook, basta con ejecutar el nuevo `ml/modelo_activar.sql`: la web no se vuelve a publicar.
+
+### 3. API en Python (alternativa, opcional)
 ```bash
 pip install -r ml/requirements.txt
 npm run api        # http://localhost:8000  (documentación en /docs)
 ```
-Con la web en `localhost`, la pantalla *Alertas ML* llama a `POST /api/v1/predecir-lote`. Si la API no está encendida (o en la web publicada, salvo que se defina `NEXT_PUBLIC_ML_API_URL`), la pantalla calcula la misma fórmula en el navegador con `ml/model_params.json`. La prueba `npm run test` comprueba que ambas den la misma probabilidad.
+Carga `ml/modelo_morosidad.joblib` (Pipeline de scikit-learn) y `ml/modelo_meta.json`. Sirve para probar el modelo fuera de la app.
 
-### 3. Modelo (notebook)
-Todo el trabajo de Machine Learning está en `ml/` (ver `ml/LEEME.md`). El notebook `ml/APF3_TD_Grupo5_ML_Innovacion.ipynb` genera el dataset, entrena, evalúa y exporta `modelo_morosidad.joblib` y `model_params.json`. Si se vuelve a entrenar, hay que volver a hacer `npm run build` para que la web use los nuevos parámetros.
+### 4. Modelo (notebook)
+`ml/PROY_TD_Grupo5_Modelo.ipynb` corrige y mejora el modelo de APF3 y exporta `modelo_morosidad.joblib`, `modelo_meta.json`, `model_params.json` y `modelo_activar.sql`. El notebook de APF3 se conserva como antecedente.
 
 ## Publicar con URL pública
 
@@ -52,12 +60,12 @@ En este modo cada navegador guarda sus propios datos (LocalStorage).
 
 Al abrir la app por primera vez con Supabase vacío, se cargan los datos de ejemplo automáticamente.
 
-## Limitaciones conocidas (pendiente PROY)
+## Limitaciones conocidas
 
-- El login es de demostración (clave y PIN guardados en la base). Pendiente: Supabase Auth y políticas RLS por rol.
+- El login es de demostración (clave y PIN guardados en la base). Pendiente: Supabase Auth y políticas RLS por rol (US15).
 - Las políticas de Supabase del MVP permiten acceso con la clave pública: no cargar datos personales reales sin antes activar Auth.
 - OCR de capturas como respaldo.
-- El modelo de morosidad se entrenó con datos simulados: hay que volver a entrenarlo con extractos reales.
+- El modelo de morosidad se entrenó con datos simulados: hay que recalibrarlo con extractos reales (ver CHANGELOG.md).
 - La API del modelo no está publicada: en la web pública el cálculo se hace en el navegador.
 
 ## Estructura

@@ -61,6 +61,7 @@ const NAV_ADMIN = [
   ["/admin/conciliar", "Conciliar pagos"],
   ["/admin/morosidad", "Morosidad"],
   ["/admin/alertas", "Alertas ML (US12)"],
+  ["/admin/predicciones", "Registro ML"],
   ["/reporte", "Reporte mensual"],
   ["/admin/egresos", "Egresos"],
   ["/admin/unidades", "Padrón"],

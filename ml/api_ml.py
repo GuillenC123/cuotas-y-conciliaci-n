@@ -1,4 +1,4 @@
-# api_ml.py · Microservicio de predicción de morosidad (APF3, Grupo 5)
+# api_ml.py · Microservicio de predicción de morosidad (alternativa al servidor Supabase, Grupo 5)
 # Ejecutar dentro de la carpeta ml/:  uvicorn api_ml:app --port 8000
 # Documentación interactiva:          http://localhost:8000/docs
 # La pantalla "Alertas ML (US12)" del MVP llama a /api/v1/predecir-lote.
@@ -6,20 +6,23 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
+import json
+
 import joblib
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from morosidad_ml import predecir
 
 CARPETA = Path(__file__).parent
-artefacto = joblib.load(CARPETA / "modelo_morosidad.joblib")
+modelo = joblib.load(CARPETA / "modelo_morosidad.joblib")          # Pipeline de scikit-learn
+meta = json.load(open(CARPETA / "modelo_meta.json", encoding="utf-8"))  # versión, umbral y esquema
 
 app = FastAPI(
     title="Riesgo de morosidad · Junta de Propietarios Parcela 2-A",
     description="Predice qué unidades caerán en mora el mes indicado, con su historial de pagos del MVP.",
-    version=artefacto["version"],
+    version=meta["version"],
 )
 
 # Permite llamadas desde el MVP (localhost:3000 o Netlify)
@@ -41,15 +44,17 @@ class Registro(BaseModel):
 
 def _con_latencia(registro: Registro):
     t0 = time.perf_counter()
-    salida = predecir(registro.model_dump(), artefacto)
+    try:
+        salida = predecir(registro.model_dump(), modelo, meta)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     salida["latencia_ms"] = round((time.perf_counter() - t0) * 1000, 2)
     return salida
 
 
 @app.get("/health")
 def salud():
-    return {"estado": "ok", "modelo": artefacto["modelo_nombre"], "version": artefacto["version"],
-            "umbral": artefacto["umbral"]}
+    return {"estado": "ok", "modelo": meta["algoritmo"], "version": meta["version"], "umbral": meta["umbral"]}
 
 
 @app.post("/api/v1/predecir-morosidad")

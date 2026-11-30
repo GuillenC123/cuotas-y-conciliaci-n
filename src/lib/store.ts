@@ -77,7 +77,7 @@ class LocalRepo implements Repo {
 class SupabaseRepo implements Repo {
   private sb: SupabaseClient;
   constructor() {
-    this.sb = createClient(URL!, KEY!);
+    this.sb = clienteSupabase()!;
   }
   private async todas(tabla: Tabla) {
     const out: Record<string, unknown>[] = [];
@@ -121,6 +121,14 @@ class SupabaseRepo implements Repo {
     if (db.config) await this.upsert("config", [db.config]);
     for (const t of TABLAS.filter((x) => x !== "config")) await this.upsert(t, db[t as Exclude<Tabla, "config">] as object[]);
   }
+}
+
+// Cliente compartido: también lo usa el modelo ML servido por Supabase (src/lib/servidorML.ts)
+let cliente: SupabaseClient | null = null;
+export function clienteSupabase(): SupabaseClient | null {
+  if (modoPersistencia !== "supabase") return null;
+  if (!cliente) cliente = createClient(URL!, KEY!);
+  return cliente;
 }
 
 let repo: Repo | null = null;

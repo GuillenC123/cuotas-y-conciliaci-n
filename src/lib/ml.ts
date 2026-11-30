@@ -1,11 +1,9 @@
-// Alertas preventivas de morosidad (APF3 · US12 / US13)
-// Usa el modelo entrenado en ml/APF3_TD_Grupo5_ML_Innovacion.ipynb (regresión logística).
-// Las variables se calculan igual que en ml/morosidad_ml.py: solo con los pagos registrados
-// antes del día 1 del mes que se predice. Si la API de Python (ml/api_ml.py) no responde,
-// la web aplica la misma fórmula con los parámetros exportados en ml/model_params.json.
+// Alertas preventivas de morosidad (US12 / US13)
+// La predicción la hace el servidor (función predecir_morosidad de Supabase, ver src/lib/servidorML.ts).
+// Aquí se arma el historial que se envía y se calculan las variables solo para mostrarlas
+// (igual que calcular_variables() de ml/morosidad_ml.py y _variables_morosidad del servidor).
 import type { Config, Movimiento, Unidad } from "./types";
 import { aplicarPagos, primerPeriodo } from "./morosidad";
-import params from "../../ml/model_params.json";
 
 export const UMBRAL_RETRASO = 15;
 const TOPE_RETRASO = 30;
@@ -44,9 +42,9 @@ export interface PrediccionML {
   alerta: boolean;
   accion: string;
   version_modelo: string;
+  en_cupo?: boolean;
+  id?: number;
 }
-
-export const MODELO = params;
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const pagado = (h: MesHistorial) => h.monto_pagado >= h.cuota - 0.01;
@@ -102,64 +100,16 @@ export function calcularVariables(historial: MesHistorial[], periodoObjetivo: st
   };
 }
 
-export function probabilidad(x: VariablesML): number {
-  let z = params.intercepto;
-  params.columnas.forEach((col, i) => {
-    let valor: number;
-    if (col.startsWith("num__")) {
-      const nombre = col.slice(5) as keyof VariablesML;
-      const j = params.variables_num.indexOf(nombre);
-      valor = ((x[nombre] as number) - params.media[j]) / params.escala[j];
-    } else {
-      // one-hot de torre (columna "cat__torre_B")
-      valor = x.torre === col.split("_").pop() ? 1 : 0;
-    }
-    z += params.coeficientes[i] * valor;
-  });
-  return 1 / (1 + Math.exp(-z));
-}
-
-export function nivelRiesgo(prob: number, umbral = params.umbral): PrediccionML["riesgo"] {
+export function nivelRiesgo(prob: number, umbral: number): PrediccionML["riesgo"] {
   if (prob >= Math.max(umbral, 0.7)) return "alto";
   if (prob >= umbral) return "medio";
   return "bajo";
 }
 
-// Mismo resultado que predecir() de ml/morosidad_ml.py
-export function predecirLocal(r: RegistroML): PrediccionML {
-  const prob = probabilidad(calcularVariables(r.historial, r.periodo_objetivo, r.unidad));
-  const alerta = prob >= params.umbral;
-  return {
-    unidad: r.unidad,
-    periodo_objetivo: r.periodo_objetivo,
-    probabilidad_morosidad: Math.round(prob * 1000) / 1000,
-    umbral: params.umbral,
-    riesgo: nivelRiesgo(prob),
-    alerta,
-    accion: alerta ? "Enviar recordatorio antes del día 10" : "Sin acción",
-    version_modelo: params.version,
-  };
-}
-
-// Pide las predicciones a la API de Python; si no responde, calcula en el navegador
-export async function predecirLote(
-  registros: RegistroML[],
-  apiUrl: string | null,
-): Promise<{ predicciones: PrediccionML[]; motor: "api" | "local" }> {
-  if (apiUrl) {
-    try {
-      const res = await fetch(`${apiUrl}/api/v1/predecir-lote`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(registros),
-        signal: AbortSignal.timeout(2500),
-      });
-      if (res.ok) return { predicciones: (await res.json()) as PrediccionML[], motor: "api" };
-    } catch {
-      // sin respuesta: se usa el cálculo local
-    }
-  }
-  return { predicciones: registros.map(predecirLocal), motor: "local" };
+// Respaldo cuando el servidor del modelo no responde: la regla manual que la junta usa hoy
+// (recordar solo a quien ya debe algún mes). No es el modelo: la pantalla lo indica.
+export function reglaManual(x: VariablesML): boolean {
+  return x.meses_deuda_previos >= 1;
 }
 
 // Motivos en palabras simples para el administrador (no se muestran al vecino)
