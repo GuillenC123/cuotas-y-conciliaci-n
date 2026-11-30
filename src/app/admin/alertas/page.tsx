@@ -117,6 +117,9 @@ export default function AlertasPage() {
   const detectados = filas.filter((f) => f.real === 1 && f.alerta).length;
   const cuota = activas[0]?.cuota || 280;
   const degradado = !estado.cargando && !estado.ok;
+  // Calidad de datos: si no hay abonos conciliados recientes, el modelo vería a todos como deudores
+  const ultimoAbono = db.movimientos.reduce((m, x) => (x.fecha > m ? x.fecha : m), "");
+  const diasSinDatos = ultimoAbono ? Math.floor((Date.now() - new Date(`${ultimoAbono}T12:00:00`).getTime()) / 86400000) : null;
   const conError = filas.filter((f) => f.error).length;
 
   return (
@@ -150,6 +153,14 @@ export default function AlertasPage() {
             </div>
           </div>
         </div>
+
+        {diasSinDatos !== null && diasSinDatos > 20 && periodo === actual && (
+          <div className="card border-amber-300 bg-amber-50 text-sm text-amber-900">
+            <b>Revise la conciliación:</b> el último abono conciliado es del {ultimoAbono} (hace {diasSinDatos} días). Si falta cargar
+            el estado de cuenta, el modelo verá como deudores a quienes sí pagaron. Concilie el estado de cuenta antes de enviar
+            recordatorios.
+          </div>
+        )}
 
         {degradado && (
           <div className="card border-amber-300 bg-amber-50 text-sm space-y-2">
